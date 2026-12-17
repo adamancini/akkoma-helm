@@ -38,18 +38,20 @@ RUN apk add --no-cache \
 ARG AKKOMA_VERSION=stable
 ARG TARGETARCH
 
-# Release archives normally live at <AKKOMA_VERSION>/. When upstream publishes
-# a release only under a floating path (e.g. stable/), pin it here: building
-# AKKOMA_PINNED_VERSION downloads from AKKOMA_PINNED_PATH and fails unless the
-# archive matches the recorded SHA-256 and reports exactly
-# AKKOMA_PINNED_REPORTS, so the build stays immutable -- if upstream replaces
-# the archive, the build breaks instead of silently changing.
+# Pinned release archive. Building AKKOMA_PINNED_VERSION downloads from
+# AKKOMA_PINNED_PATH and fails unless each archive matches its recorded
+# SHA-256 and reports exactly AKKOMA_PINNED_REPORTS, so the build stays
+# immutable: if upstream replaces an archive (it overwrites the floating
+# stable/ path, sometimes the only place a release is published), the build
+# breaks instead of silently changing. Other versions download from
+# <AKKOMA_VERSION>/ with only a version-prefix check.
 #
-# v3.20.3 (2026-12-12, LDAP authentication fix): tagged at 5f851fa and only
-# published as stable/. Upstream did not bump mix.exs, so the archives report
-# 3.20.1-0-g5f851fa--stable-; the commit hash is what identifies the tag.
-# (The v3.20.1 build this replaced was overwritten in stable/ the same day and
-# can no longer be downloaded.) Drop this once appVersion moves past v3.20.3.
+# These ARGs, the "Pinned:" line and appVersion are rewritten by
+# .github/scripts/akkoma-upstream.py, which Kargo's akkoma-upstream Stage
+# dispatches for each new upstream tag; it verifies that a stable/ archive
+# embeds the tag's commit, since its version string can lag (v3.20.3's
+# archives report 3.20.1).
+# Pinned: v3.20.3 (tag commit 5f851fac), from stable/, reports 3.20.1-0-g5f851fa--stable-.
 ARG AKKOMA_PINNED_VERSION=v3.20.3
 ARG AKKOMA_PINNED_PATH=stable
 ARG AKKOMA_PINNED_REPORTS=3.20.1-0-g5f851fa--stable-

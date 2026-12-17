@@ -1,0 +1,78 @@
+name: Akkoma Upstream Release
+
+# Dispatched by Kargo's akkoma-upstream Stage (akuity/sedemo-platform,
+# apps/team-ada/kargo) for each Freight from the akkoma-upstream Warehouse,
+# which watches AkkomaGang/akkoma's vX.Y.Z tags. Kargo decides when; this
+# does what Kargo can't (download, hash and verify the release archives).
+# See .github/scripts/akkoma-upstream.py for what each result means.
+#
+# For a newer tag it pushes the bump to akkoma-upstream-<tag>; Kargo then
+# opens the PR with its own token, because a PR opened with GITHUB_TOKEN
+# would not trigger CI. Otherwise it deletes any leftover branch for the tag,
+# so Kargo never opens an empty PR.
+#
+# Manual run: gh workflow run akkoma-upstream.yml -f tag=vX.Y.Z -f commit=<sha>
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Upstream release tag (vX.Y.Z)
+        required: true
+        type: string
+      commit:
+        description: Full commit SHA the tag points to
+        required: true
+        type: string
+
+concurrency:
+  group: akkoma-upstream-${{ inputs.tag }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    name: Check ${{ inputs.tag }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Check upstream release
+        id: check
+        env:
+          TAG: ${{ inputs.tag }}
+          COMMIT: ${{ inputs.commit }}
+        run: python3 .github/scripts/akkoma-upstream.py "$TAG" "$COMMIT"
+
+      - name: Push bump branch
+        if: steps.check.outputs.result == 'bump'
+        env:
+          TAG: ${{ inputs.tag }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          branch="akkoma-upstream-${TAG}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "feat: Akkoma ${TAG}" \
+            -m "Upstream tag ${TAG} (${COMMIT}), verified and pinned by akkoma-upstream.yml."
+          # The branch is owned by this workflow: a re-run for the same tag
+          # replaces it.
+          git push --force origin "$branch"
+          echo "Pushed \`${branch}\`; Kargo opens the PR." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove stale bump branch
+        if: steps.check.outputs.result != 'bump'
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          branch="akkoma-upstream-${TAG}"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            git push origin --delete "$branch"
+            echo "Deleted leftover \`${branch}\`." >> "$GITHUB_STEP_SUMMARY"
+          fi
