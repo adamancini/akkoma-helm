@@ -333,6 +333,14 @@ Re-running with the same inputs after a partial failure is safe: steps skip what
 
 **Base image updates**: both Dockerfile stages pin `alpine:<minor>@sha256:<digest>`, so the image changes only when the Dockerfile does (content-addressing would otherwise never pick up a rebuilt Alpine). Renovate opens digest-bump PRs. Merging one builds a new image under the *same* Akkoma version, so the next release of that appVersion hits the write-once check above: release it with `overwrite-image-tag=true` (escape hatch: `gh workflow run release.yml -f sha=<commit> -f version=X.Y.Z -f overwrite-image-tag=true`), since Kargo's `release-semver` Stage doesn't pass that input.
 
+**Upstream Akkoma releases** (`akkoma-upstream.yml`, `workflow_dispatch` only): Kargo's `akkoma-upstream` Warehouse watches AkkomaGang/akkoma's `vX.Y.Z` tags, and its `akkoma-upstream` Stage dispatches this workflow with each tag and commit. `.github/scripts/akkoma-upstream.py` compares the tag with `appVersion`:
+
+- **newer**: finds the archives (`<tag>/`, else `stable/` only if they embed the tag's commit), then rewrites the Dockerfile pin (`AKKOMA_PINNED_*` ARGs and the `# Pinned:` line), `appVersion` and CHANGELOG. The workflow pushes `akkoma-upstream-<tag>`, and Kargo opens the PR with its PAT, since a PR opened with `GITHUB_TOKEN` wouldn't trigger CI.
+- **equal**: re-downloads the pinned archives and fails if upstream replaced them. Re-promoting the current Freight is an on-demand check.
+- **older**: no-op.
+
+The script owns the pin, so don't hand-edit those lines differently. To test the script, run it from the repo root: `python3 .github/scripts/akkoma-upstream.py vX.Y.Z <commit>`. It edits the working tree only on a bump.
+
 `version:` in `charts/akkoma/Chart.yaml` is not the release version and is not bumped per PR (`ct.yaml` disables ct's version-increment check). Both workflows stamp their own.
 
 **Image tag meaning**: the only *version* tag an image carries is the Akkoma `appVersion` it runs, and it only appears once a chart release pins it. Everything else is a ref tag (`main-<ts>-<sha8>`, `<branch-slug>`, `main`, `latest`). An image tag never carries the chart's SemVer. Bumping Akkoma is a deliberate edit to `appVersion`, not something tied to a chart release.
