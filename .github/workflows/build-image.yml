@@ -452,12 +452,13 @@ jobs:
         env:
           IMAGE_TAG: ${{ needs.build.outputs.image-tag }}
         run: |
+          source .github/scripts/registry-lib.sh
           version=$(.github/scripts/build-ids.sh HEAD | sed -n 's/^chart-version=//p')
           work=$(mktemp -d)
           cp -r charts/akkoma "$work/akkoma"
           .github/scripts/set-chart-identity.sh "$work/akkoma" "$version" "$IMAGE_TAG"
           helm package "$work/akkoma" --destination "$work/out"
-          helm push "$work/out/akkoma-${version}.tgz" "$CHART_REPO"
+          chart_push "$work/out/akkoma-${version}.tgz" "$CHART_REPO"
           {
             echo "### Dev chart published"
             echo ""

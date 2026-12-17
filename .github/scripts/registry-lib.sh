@@ -34,3 +34,27 @@ chart_present() {
   echo "::error::looking up chart $1:$2 failed: $out" >&2
   return 2
 }
+
+# chart_push <chart.tgz> <oci-repo>
+# helm push uploads the manifest by digest, then tags it in a second request.
+# ghcr.io sometimes answers that tag request with "not found" for the manifest
+# it accepted a moment earlier: the push fails and leaves the chart uploaded
+# but untagged. Pushing again is safe -- blobs and manifest are
+# content-addressed and already there, so only the tag gets written -- so that
+# one error is retried. Any other failure returns at once, like the lookups.
+chart_push() {
+  local attempt out max=4
+  for ((attempt = 1; attempt <= max; attempt++)); do
+    if out=$(helm push "$1" "$2" 2>&1); then
+      echo "$out"
+      return 0
+    fi
+    echo "$out" >&2
+    if ! grep -q 'failed to perform "Tag" on destination: .*: not found' <<<"$out" \
+      || ((attempt == max)); then
+      return 1
+    fi
+    echo "::warning::helm push $1: registry did not find the manifest it just accepted; retrying (attempt $((attempt + 1)) of ${max})" >&2
+    sleep $((attempt * 5))
+  done
+}
