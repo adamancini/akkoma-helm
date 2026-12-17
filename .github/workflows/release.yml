@@ -200,7 +200,7 @@ jobs:
           source .github/scripts/registry-lib.sh
           chart_present "${CHART_REPO}/akkoma" "$VERSION" && rc=0 || rc=$?
           case $rc in
-            1) helm push ".deploy/akkoma-${VERSION}.tgz" "$CHART_REPO" ;;
+            1) chart_push ".deploy/akkoma-${VERSION}.tgz" "$CHART_REPO" ;;
             0)
               # Already published: fine only if it is this release (a re-run
               # after a later step failed), i.e. the same dev chart underneath.
