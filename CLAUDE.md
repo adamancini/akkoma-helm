@@ -317,7 +317,7 @@ Images are content-addressed: main also tags each build `inputs-<hash>` (hash of
 
 The dev-lane chart version comes from `.github/scripts/build-ids.sh`, which also gives the image tag; `<ts>` is the UTC committer time, so both sort in commit order even when content-addressing gives consecutive commits the same image digest and build time. Kargo's dev Warehouse selects charts with `semverConstraint: '>=0.0.0-0 <0.0.1-0'`, images with `imageSelectionStrategy: Lexical` over `^main-[0-9]{14}-[0-9a-f]{8}$`, and pairs the two via `freightCreationCriteria`, so image and chart must always share a trigger.
 
-**Releases** (`release.yml`, `workflow_dispatch` only): normally dispatched by Kargo's `release` Stage with the dev Freight's commit and a version supplied at promotion time. Escape hatch when Kargo is unavailable:
+**Releases** (`release.yml`, `workflow_dispatch` only): normally dispatched by Kargo's `release-semver` Stage with the dev Freight's commit and a version supplied at promotion time. Escape hatch when Kargo is unavailable:
 
 ```bash
 gh workflow run release.yml -f sha=<commit on main> -f version=0.7.0
@@ -331,7 +331,7 @@ It refuses non-`X.Y.Z` versions, versions not newer than the latest `chart-v*` t
 
 Re-running with the same inputs after a partial failure is safe: steps skip what this release already published and fail on any conflict. Registry lookups go through `.github/scripts/registry-lib.sh`, which treats only "not found" as absent; any other registry error fails the run rather than risk overwriting a mutable ghcr tag.
 
-**Base image updates**: both Dockerfile stages pin `alpine:<minor>@sha256:<digest>`, so the image changes only when the Dockerfile does (content-addressing would otherwise never pick up a rebuilt Alpine). Renovate opens digest-bump PRs. Merging one builds a new image under the *same* Akkoma version, so the next release of that appVersion hits the write-once check above: release it with `overwrite-image-tag=true` (escape hatch: `gh workflow run release.yml -f sha=<commit> -f version=X.Y.Z -f overwrite-image-tag=true`), since Kargo's `release` Stage doesn't pass that input.
+**Base image updates**: both Dockerfile stages pin `alpine:<minor>@sha256:<digest>`, so the image changes only when the Dockerfile does (content-addressing would otherwise never pick up a rebuilt Alpine). Renovate opens digest-bump PRs. Merging one builds a new image under the *same* Akkoma version, so the next release of that appVersion hits the write-once check above: release it with `overwrite-image-tag=true` (escape hatch: `gh workflow run release.yml -f sha=<commit> -f version=X.Y.Z -f overwrite-image-tag=true`), since Kargo's `release-semver` Stage doesn't pass that input.
 
 `version:` in `charts/akkoma/Chart.yaml` is not the release version and is not bumped per PR (`ct.yaml` disables ct's version-increment check). Both workflows stamp their own.
 
