@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Akkoma v3.20.1 → v3.20.3 (`appVersion`), which includes an upstream LDAP authentication fix. Upstream publishes v3.20.3 only under `stable/` and its archives still report `3.20.1-0-g5f851fa`, so the Dockerfile pins it by SHA-256 and by that exact version string. Upstream overwrote the v3.20.1 build on 2026-12-12, so v3.20.1 can no longer be built; images already published for it are unaffected.
+- Akkoma v3.20.1 → v3.20.3 (`appVersion`), which includes an upstream LDAP authentication fix. The image is built from upstream's `v3.20.3/` tag build, whose archives report `3.20.1-v3-20-3`. Upstream overwrote the v3.20.1 build in `stable/` on 2026-12-12 and never published a `v3.20.1/`, so v3.20.1 can no longer be built; images already published for it are unaffected.
+- The image now always downloads Akkoma from upstream's versioned path, `<appVersion>/`, never from the floating `stable/` path, and checks that the archive reports that version (accepting the `-vX-Y-Z` form). The SHA-256 pin for `stable/`-only releases is gone. Renovate now proposes Akkoma bumps from akkoma.dev's tags.
 
 ### Added
 

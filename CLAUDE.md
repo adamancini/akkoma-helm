@@ -333,13 +333,7 @@ Re-running with the same inputs after a partial failure is safe: steps skip what
 
 **Base image updates**: both Dockerfile stages pin `alpine:<minor>@sha256:<digest>`, so the image changes only when the Dockerfile does (content-addressing would otherwise never pick up a rebuilt Alpine). Renovate opens digest-bump PRs. Merging one builds a new image under the *same* Akkoma version, so the next release of that appVersion hits the write-once check above: release it with `overwrite-image-tag=true` (escape hatch: `gh workflow run release.yml -f sha=<commit> -f version=X.Y.Z -f overwrite-image-tag=true`), since Kargo's `release-semver` Stage doesn't pass that input.
 
-**Upstream Akkoma releases** (`akkoma-upstream.yml`, `workflow_dispatch` only): Kargo's `akkoma-upstream` Warehouse watches AkkomaGang/akkoma's `vX.Y.Z` tags, and its `akkoma-upstream` Stage dispatches this workflow with each tag and commit. `.github/scripts/akkoma-upstream.py` compares the tag with `appVersion`:
-
-- **newer**: finds the archives (`<tag>/`, else `stable/` only if they embed the tag's commit), then rewrites the Dockerfile pin (`AKKOMA_PINNED_*` ARGs and the `# Pinned:` line), `appVersion` and CHANGELOG. The workflow pushes `akkoma-upstream-<tag>`, and Kargo opens the PR with its PAT, since a PR opened with `GITHUB_TOKEN` wouldn't trigger CI.
-- **equal**: re-downloads the pinned archives and fails if upstream replaced them. Re-promoting the current Freight is an on-demand check.
-- **older**: no-op.
-
-The script owns the pin, so don't hand-edit those lines differently. To test the script, run it from the repo root: `python3 .github/scripts/akkoma-upstream.py vX.Y.Z <commit>`. It edits the working tree only on a bump.
+**Upstream Akkoma releases**: Renovate watches Akkoma's git tags on akkoma.dev (`gitea-tags` datasource, custom regex manager in `renovate.json`) and opens a PR bumping `appVersion`, labelled `preview`. That PR is the whole change: the Dockerfile downloads `<appVersion>/` from upstream's bucket and checks the archive reports that version. Upstream's tag builds report e.g. `3.20.1-v3-20-3` for v3.20.3, because `mix.exs` can lag the tag. There is no checksum pin, and the floating `stable/` path is never used, because upstream overwrites it on every release. If a release is ever published only under `stable/`, the bump PR's build fails; wait for `<tag>/`.
 
 `version:` in `charts/akkoma/Chart.yaml` is not the release version and is not bumped per PR (`ct.yaml` disables ct's version-increment check). Both workflows stamp their own.
 
