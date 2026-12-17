@@ -36,6 +36,7 @@ spec:
             - sh
             - -c
             - |
+              {{- include "akkoma.capOpenFiles" . | nindent 14 }}
               echo "Starting media pruning..."
               PRUNE_ARGS=""
               {{- if and .Values.mediaPruning.options.keepFollowed (ne .Values.mediaPruning.options.keepFollowed "none") }}

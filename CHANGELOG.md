@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The `kubectl` commands in the install notes (`NOTES.txt`) now pass `-n <release namespace>`, so they work when the chart isn't installed into the current namespace.
+- Akkoma no longer gets OOM-killed at startup on nodes with a very high open-file limit (containerd 2.x with a newer kernel, e.g. Ubuntu 26.04). The server, `db-migrate` and media-prune containers now lower the soft open-file limit to `akkoma.erlMaxPorts` (default 65536) before starting Akkoma. Its native helpers sized their memory from that limit: about 512 MiB each at the 2^31 limit, 3.5 GiB in total, against 300 MB with the cap. The server container now sets `command`, so an image's own `CMD` is no longer used.
 
 ## [0.8.2] - 2026-10-02
 

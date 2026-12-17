@@ -173,3 +173,15 @@ See akkoma.erlMaxPorts in values.yaml.
   value: {{ . | quote }}
 {{- end }}
 {{- end -}}
+
+{{/*
+Shell line that lowers the soft open-file limit to ERL_MAX_PORTS before the
+release starts. Akkoma's native helpers (fast_html workers, majic's
+libmagic_port) each allocate ~nofile/4 bytes at startup; with containerd
+2.x's unlimited LimitNOFILE that is 256-512 MiB per helper. Run it first in
+every container that boots Akkoma, after akkoma.beamEnv sets the variable.
+Only ever lowers the limit, so it needs no privileges.
+*/}}
+{{- define "akkoma.capOpenFiles" -}}
+n=$(ulimit -n); if [ -n "${ERL_MAX_PORTS:-}" ] && { [ "$n" = unlimited ] || [ "$n" -gt "$ERL_MAX_PORTS" ]; }; then ulimit -n "$ERL_MAX_PORTS"; fi
+{{- end -}}
