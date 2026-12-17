@@ -44,4 +44,3 @@ logs/
 
 # Codebase memory MCP local index state
 .codebase-memory/
-__pycache__/

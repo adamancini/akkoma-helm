@@ -5,8 +5,6 @@
 #   AKKOMA_VERSION: Release version to download (stable, develop, or version tag) - default: stable
 #     CI always passes the chart's appVersion (vX.Y.Z); for those the build
 #     also checks the downloaded release reports that version.
-#   AKKOMA_PINNED_*: see the downloader stage -- for a release upstream only
-#     published under a floating path, pinned by SHA-256.
 #
 # Build command:
 #   docker build -t akkoma:latest .
@@ -38,25 +36,15 @@ RUN apk add --no-cache \
 ARG AKKOMA_VERSION=stable
 ARG TARGETARCH
 
-# Pinned release archive. Building AKKOMA_PINNED_VERSION downloads from
-# AKKOMA_PINNED_PATH and fails unless each archive matches its recorded
-# SHA-256 and reports exactly AKKOMA_PINNED_REPORTS, so the build stays
-# immutable: if upstream replaces an archive (it overwrites the floating
-# stable/ path, sometimes the only place a release is published), the build
-# breaks instead of silently changing. Other versions download from
-# <AKKOMA_VERSION>/ with only a version-prefix check.
+# Release archives live at <AKKOMA_VERSION>/ (Renovate bumps appVersion from
+# Akkoma's git tags; see renovate.json). Only the version is checked, not a
+# checksum: a versioned path isn't expected to change, and published images
+# are immutable regardless (content-addressed, release tags write-once). The
+# floating stable/ path is never used: upstream overwrites it on every
+# release.
 #
-# These ARGs, the "Pinned:" line and appVersion are rewritten by
-# .github/scripts/akkoma-upstream.py, which Kargo's akkoma-upstream Stage
-# dispatches for each new upstream tag; it verifies that a stable/ archive
-# embeds the tag's commit, since its version string can lag (v3.20.3's
-# archives report 3.20.1).
-# Pinned: v3.20.3 (tag commit 5f851fac), from stable/, reports 3.20.1-0-g5f851fa--stable-.
-ARG AKKOMA_PINNED_VERSION=v3.20.3
-ARG AKKOMA_PINNED_PATH=stable
-ARG AKKOMA_PINNED_REPORTS=3.20.1-0-g5f851fa--stable-
-ARG AKKOMA_PINNED_SHA256_AMD64=8185eb7f4043a3895aadbcd0c1daa6df7c62af7448d2c1005a5f08bf2456ee5b
-ARG AKKOMA_PINNED_SHA256_ARM64=e96289cbb7706dfe01592df37b11df5a67950261bc215817aecc76d76fe3e0c8
+# The version check accepts upstream's tag builds, whose mix.exs version can
+# lag the tag: v3.20.3's archives report 3.20.1-v3-20-3.
 
 WORKDIR /tmp
 
@@ -64,40 +52,22 @@ WORKDIR /tmp
 # amd64 -> amd64-musl, arm64 -> arm64-musl
 RUN set -e; \
     AKKOMA_FLAVOUR="${TARGETARCH}-musl"; \
-    path="${AKKOMA_VERSION}"; sha=""; \
-    if [ "${AKKOMA_VERSION}" = "${AKKOMA_PINNED_VERSION}" ]; then \
-        path="${AKKOMA_PINNED_PATH}"; \
-        case "${TARGETARCH}" in \
-            amd64) sha="${AKKOMA_PINNED_SHA256_AMD64}" ;; \
-            arm64) sha="${AKKOMA_PINNED_SHA256_ARM64}" ;; \
-            *) echo "ERROR: no pinned checksum for ${TARGETARCH}"; exit 1 ;; \
-        esac; \
-    fi; \
-    echo "Downloading Akkoma ${AKKOMA_VERSION} (${AKKOMA_FLAVOUR}) from ${path}/..."; \
+    echo "Downloading Akkoma ${AKKOMA_VERSION} (${AKKOMA_FLAVOUR})..."; \
     curl -f -L --retry 3 --retry-delay 5 --max-time 300 \
-        "https://akkoma-updates.s3-website.fr-par.scw.cloud/${path}/akkoma-${AKKOMA_FLAVOUR}.zip" \
+        "https://akkoma-updates.s3-website.fr-par.scw.cloud/${AKKOMA_VERSION}/akkoma-${AKKOMA_FLAVOUR}.zip" \
         -o akkoma.zip; \
-    if [ -n "${sha}" ]; then \
-        echo "${sha}  akkoma.zip" | sha256sum -c - \
-            || { echo "ERROR: ${path}/akkoma-${AKKOMA_FLAVOUR}.zip no longer matches the pinned SHA-256 for ${AKKOMA_VERSION}"; exit 1; }; \
-    fi; \
     unzip -q akkoma.zip || { echo "ERROR: Failed to extract release archive"; exit 1; }; \
     rm akkoma.zip; \
     got="$(cut -d' ' -f2 release/releases/start_erl.data)"; \
-    if [ -n "${sha}" ]; then \
-        [ "${got}" = "${AKKOMA_PINNED_REPORTS}" ] \
-            || { echo "ERROR: archive reports Akkoma ${got}, expected ${AKKOMA_PINNED_REPORTS}"; exit 1; }; \
-        echo "Release reports ${got} (pinned)"; \
-    else \
-        case "${AKKOMA_VERSION}" in \
-            v[0-9]*) \
-                want="${AKKOMA_VERSION#v}"; \
-                case "${got}" in \
-                    "${want}"|"${want}"-*|"${want}"+*) echo "Release reports ${got}" ;; \
-                    *) echo "ERROR: archive reports Akkoma ${got}, expected ${want}"; exit 1 ;; \
-                esac ;; \
-        esac; \
-    fi
+    case "${AKKOMA_VERSION}" in \
+        v[0-9]*) \
+            want="${AKKOMA_VERSION#v}"; \
+            tagged="-$(echo "${AKKOMA_VERSION}" | tr . -)"; \
+            case "${got}" in \
+                "${want}"|"${want}"-*|"${want}"+*|*"${tagged}") echo "Release reports ${got}" ;; \
+                *) echo "ERROR: archive reports Akkoma ${got}, expected ${want}"; exit 1 ;; \
+            esac ;; \
+    esac
 
 # Verify the release structure and binary executability
 RUN test -d /tmp/release || \
