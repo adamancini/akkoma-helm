@@ -56,7 +56,6 @@ jobs:
       contents: read
       packages: write
       id-token: write
-      security-events: write
     outputs:
       image-tag: ${{ steps.tags.outputs.primary }}
       pushed: ${{ steps.tags.outputs.push }}
@@ -208,25 +207,42 @@ jobs:
           docker buildx imagetools create "${args[@]}" "$src"
           echo "Tagged ${tags[*]} -> ${src}"
 
-      - name: Run Trivy vulnerability scanner
-        if: steps.tags.outputs.push == 'true'
-        uses: aquasecurity/trivy-action@master
+  scan:
+    name: Scan Container Image
+    needs: build
+    # Its own job so the scanners (Grype alone takes ~90s) run alongside the
+    # install tests and the dev-chart publish instead of delaying both. Only
+    # pushed images can be scanned: fork PR images exist only in their runner.
+    if: needs.build.outputs.pushed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      security-events: write
+    steps:
+      - name: Checkout
+        # For .grype.yaml.
+        uses: actions/checkout@v7
         with:
-          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tags.outputs.primary }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.build.outputs.image-tag }}
           format: 'sarif'
           output: 'trivy-image-results.sarif'
 
       - name: Upload Trivy results to GitHub Security
         uses: github/codeql-action/upload-sarif@v4
-        if: always() && steps.tags.outputs.push == 'true'
+        if: always()
         with:
           sarif_file: 'trivy-image-results.sarif'
 
       - name: Run Grype vulnerability scanner
         uses: anchore/scan-action@v7
-        if: steps.tags.outputs.push == 'true'
         with:
-          image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tags.outputs.primary }}
+          image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.build.outputs.image-tag }}
           fail-build: false
           severity-cutoff: critical
           # Warn only when a fixed version exists, so the warning is
