@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Akkoma v3.20.1 → v3.20.3 (`appVersion`), which includes an upstream LDAP authentication fix. Upstream publishes v3.20.3 only under `stable/` and its archives still report `3.20.1-0-g5f851fa`, so the Dockerfile pins it by SHA-256 and by that exact version string. Upstream overwrote the v3.20.1 build on 2026-12-12, so v3.20.1 can no longer be built; images already published for it are unaffected.
+
 ### Added
 
 - Every resource now carries the standard `app.kubernetes.io/part-of: akkoma` label. It is not a selector label, so upgrades are unaffected.

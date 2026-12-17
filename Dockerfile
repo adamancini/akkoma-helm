@@ -41,17 +41,20 @@ ARG TARGETARCH
 # Release archives normally live at <AKKOMA_VERSION>/. When upstream publishes
 # a release only under a floating path (e.g. stable/), pin it here: building
 # AKKOMA_PINNED_VERSION downloads from AKKOMA_PINNED_PATH and fails unless the
-# archive matches the recorded SHA-256, so the build stays immutable -- if
-# upstream replaces the archive, the build breaks instead of silently changing.
+# archive matches the recorded SHA-256 and reports exactly
+# AKKOMA_PINNED_REPORTS, so the build stays immutable -- if upstream replaces
+# the archive, the build breaks instead of silently changing.
 #
-# v3.20.1 (2026.09 security release): tagged at 98dd958, but its build was
-# only published as stable/ -- built from bc62dd8, the tag plus a CI-only
-# follow-up merge ("use later base images to build releases"). The archives
-# report 3.20.1-0-gbc62dd8. Drop this once appVersion moves past v3.20.1.
-ARG AKKOMA_PINNED_VERSION=v3.20.1
+# v3.20.3 (2026-12-12, LDAP authentication fix): tagged at 5f851fa and only
+# published as stable/. Upstream did not bump mix.exs, so the archives report
+# 3.20.1-0-g5f851fa--stable-; the commit hash is what identifies the tag.
+# (The v3.20.1 build this replaced was overwritten in stable/ the same day and
+# can no longer be downloaded.) Drop this once appVersion moves past v3.20.3.
+ARG AKKOMA_PINNED_VERSION=v3.20.3
 ARG AKKOMA_PINNED_PATH=stable
-ARG AKKOMA_PINNED_SHA256_AMD64=02c1db1b0a32d2f7ca4806967461f19387da0ba5186f925bc3156798aa1cc0e2
-ARG AKKOMA_PINNED_SHA256_ARM64=c66694a28b73eafcb16281c46d06ba18837055892a648a86d28a41db131fcf87
+ARG AKKOMA_PINNED_REPORTS=3.20.1-0-g5f851fa--stable-
+ARG AKKOMA_PINNED_SHA256_AMD64=8185eb7f4043a3895aadbcd0c1daa6df7c62af7448d2c1005a5f08bf2456ee5b
+ARG AKKOMA_PINNED_SHA256_ARM64=e96289cbb7706dfe01592df37b11df5a67950261bc215817aecc76d76fe3e0c8
 
 WORKDIR /tmp
 
@@ -78,15 +81,21 @@ RUN set -e; \
     fi; \
     unzip -q akkoma.zip || { echo "ERROR: Failed to extract release archive"; exit 1; }; \
     rm akkoma.zip; \
-    case "${AKKOMA_VERSION}" in \
-        v[0-9]*) \
-            want="${AKKOMA_VERSION#v}"; \
-            got="$(cut -d' ' -f2 release/releases/start_erl.data)"; \
-            case "${got}" in \
-                "${want}"|"${want}"-*|"${want}"+*) echo "Release reports ${got}" ;; \
-                *) echo "ERROR: archive reports Akkoma ${got}, expected ${want}"; exit 1 ;; \
-            esac ;; \
-    esac
+    got="$(cut -d' ' -f2 release/releases/start_erl.data)"; \
+    if [ -n "${sha}" ]; then \
+        [ "${got}" = "${AKKOMA_PINNED_REPORTS}" ] \
+            || { echo "ERROR: archive reports Akkoma ${got}, expected ${AKKOMA_PINNED_REPORTS}"; exit 1; }; \
+        echo "Release reports ${got} (pinned)"; \
+    else \
+        case "${AKKOMA_VERSION}" in \
+            v[0-9]*) \
+                want="${AKKOMA_VERSION#v}"; \
+                case "${got}" in \
+                    "${want}"|"${want}"-*|"${want}"+*) echo "Release reports ${got}" ;; \
+                    *) echo "ERROR: archive reports Akkoma ${got}, expected ${want}"; exit 1 ;; \
+                esac ;; \
+        esac; \
+    fi
 
 # Verify the release structure and binary executability
 RUN test -d /tmp/release || \
