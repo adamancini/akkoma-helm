@@ -2,5 +2,33 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended"
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Akkoma release the chart and image are built from (appVersion)",
+      "managerFilePatterns": [
+        "/^charts/akkoma/Chart\\.yaml$/"
+      ],
+      "matchStrings": [
+        "appVersion:\\s*\"?(?<currentValue>v\\d+\\.\\d+\\.\\d+)\"?"
+      ],
+      "depNameTemplate": "AkkomaGang/akkoma",
+      "datasourceTemplate": "gitea-tags",
+      "registryUrlTemplate": "https://akkoma.dev"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Akkoma bumps are features of the chart, and get a PR preview environment in Kargo",
+      "matchPackageNames": [
+        "AkkomaGang/akkoma"
+      ],
+      "semanticCommitType": "feat",
+      "commitMessageTopic": "Akkoma",
+      "labels": [
+        "preview"
+      ]
+    }
   ]
 }

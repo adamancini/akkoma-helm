@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Akkoma v3.20.1 → v3.20.3 (`appVersion`), which includes an upstream LDAP authentication fix. The image is built from upstream's `v3.20.3/` tag build, whose archives report `3.20.1-v3-20-3`. Upstream overwrote the v3.20.1 build in `stable/` on 2026-12-12 and never published a `v3.20.1/`, so v3.20.1 can no longer be built; images already published for it are unaffected.
+- The image now always downloads Akkoma from upstream's versioned path, `<appVersion>/`, never from the floating `stable/` path, and checks that the archive reports that version (accepting the `-vX-Y-Z` form). The SHA-256 pin for `stable/`-only releases is gone. Renovate now proposes Akkoma bumps from akkoma.dev's tags.
+
 ### Added
 
 - Every resource now carries the standard `app.kubernetes.io/part-of: akkoma` label. It is not a selector label, so upgrades are unaffected.
@@ -15,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The `kubectl` commands in the install notes (`NOTES.txt`) now pass `-n <release namespace>`, so they work when the chart isn't installed into the current namespace.
+- Akkoma no longer gets OOM-killed at startup on nodes with a very high open-file limit (containerd 2.x with a newer kernel, e.g. Ubuntu 26.04). The server, `db-migrate` and media-prune containers now lower the soft open-file limit to `akkoma.erlMaxPorts` (default 65536) before starting Akkoma. Its native helpers sized their memory from that limit: about 512 MiB each at the 2^31 limit, 3.5 GiB in total, against 300 MB with the cap. The server container now sets `command`, so an image's own `CMD` is no longer used.
 
 ## [0.8.2] - 2026-10-02
 

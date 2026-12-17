@@ -5,8 +5,6 @@
 #   AKKOMA_VERSION: Release version to download (stable, develop, or version tag) - default: stable
 #     CI always passes the chart's appVersion (vX.Y.Z); for those the build
 #     also checks the downloaded release reports that version.
-#   AKKOMA_PINNED_*: see the downloader stage -- for a release upstream only
-#     published under a floating path, pinned by SHA-256.
 #
 # Build command:
 #   docker build -t akkoma:latest .
@@ -38,20 +36,15 @@ RUN apk add --no-cache \
 ARG AKKOMA_VERSION=stable
 ARG TARGETARCH
 
-# Release archives normally live at <AKKOMA_VERSION>/. When upstream publishes
-# a release only under a floating path (e.g. stable/), pin it here: building
-# AKKOMA_PINNED_VERSION downloads from AKKOMA_PINNED_PATH and fails unless the
-# archive matches the recorded SHA-256, so the build stays immutable -- if
-# upstream replaces the archive, the build breaks instead of silently changing.
+# Release archives live at <AKKOMA_VERSION>/ (Renovate bumps appVersion from
+# Akkoma's git tags; see renovate.json). Only the version is checked, not a
+# checksum: a versioned path isn't expected to change, and published images
+# are immutable regardless (content-addressed, release tags write-once). The
+# floating stable/ path is never used: upstream overwrites it on every
+# release.
 #
-# v3.20.1 (2026.09 security release): tagged at 98dd958, but its build was
-# only published as stable/ -- built from bc62dd8, the tag plus a CI-only
-# follow-up merge ("use later base images to build releases"). The archives
-# report 3.20.1-0-gbc62dd8. Drop this once appVersion moves past v3.20.1.
-ARG AKKOMA_PINNED_VERSION=v3.20.1
-ARG AKKOMA_PINNED_PATH=stable
-ARG AKKOMA_PINNED_SHA256_AMD64=02c1db1b0a32d2f7ca4806967461f19387da0ba5186f925bc3156798aa1cc0e2
-ARG AKKOMA_PINNED_SHA256_ARM64=c66694a28b73eafcb16281c46d06ba18837055892a648a86d28a41db131fcf87
+# The version check accepts upstream's tag builds, whose mix.exs version can
+# lag the tag: v3.20.3's archives report 3.20.1-v3-20-3.
 
 WORKDIR /tmp
 
@@ -59,31 +52,19 @@ WORKDIR /tmp
 # amd64 -> amd64-musl, arm64 -> arm64-musl
 RUN set -e; \
     AKKOMA_FLAVOUR="${TARGETARCH}-musl"; \
-    path="${AKKOMA_VERSION}"; sha=""; \
-    if [ "${AKKOMA_VERSION}" = "${AKKOMA_PINNED_VERSION}" ]; then \
-        path="${AKKOMA_PINNED_PATH}"; \
-        case "${TARGETARCH}" in \
-            amd64) sha="${AKKOMA_PINNED_SHA256_AMD64}" ;; \
-            arm64) sha="${AKKOMA_PINNED_SHA256_ARM64}" ;; \
-            *) echo "ERROR: no pinned checksum for ${TARGETARCH}"; exit 1 ;; \
-        esac; \
-    fi; \
-    echo "Downloading Akkoma ${AKKOMA_VERSION} (${AKKOMA_FLAVOUR}) from ${path}/..."; \
+    echo "Downloading Akkoma ${AKKOMA_VERSION} (${AKKOMA_FLAVOUR})..."; \
     curl -f -L --retry 3 --retry-delay 5 --max-time 300 \
-        "https://akkoma-updates.s3-website.fr-par.scw.cloud/${path}/akkoma-${AKKOMA_FLAVOUR}.zip" \
+        "https://akkoma-updates.s3-website.fr-par.scw.cloud/${AKKOMA_VERSION}/akkoma-${AKKOMA_FLAVOUR}.zip" \
         -o akkoma.zip; \
-    if [ -n "${sha}" ]; then \
-        echo "${sha}  akkoma.zip" | sha256sum -c - \
-            || { echo "ERROR: ${path}/akkoma-${AKKOMA_FLAVOUR}.zip no longer matches the pinned SHA-256 for ${AKKOMA_VERSION}"; exit 1; }; \
-    fi; \
     unzip -q akkoma.zip || { echo "ERROR: Failed to extract release archive"; exit 1; }; \
     rm akkoma.zip; \
+    got="$(cut -d' ' -f2 release/releases/start_erl.data)"; \
     case "${AKKOMA_VERSION}" in \
         v[0-9]*) \
             want="${AKKOMA_VERSION#v}"; \
-            got="$(cut -d' ' -f2 release/releases/start_erl.data)"; \
+            tagged="-$(echo "${AKKOMA_VERSION}" | tr . -)"; \
             case "${got}" in \
-                "${want}"|"${want}"-*|"${want}"+*) echo "Release reports ${got}" ;; \
+                "${want}"|"${want}"-*|"${want}"+*|*"${tagged}") echo "Release reports ${got}" ;; \
                 *) echo "ERROR: archive reports Akkoma ${got}, expected ${want}"; exit 1 ;; \
             esac ;; \
     esac

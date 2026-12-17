@@ -56,7 +56,6 @@ jobs:
       contents: read
       packages: write
       id-token: write
-      security-events: write
     outputs:
       image-tag: ${{ steps.tags.outputs.primary }}
       pushed: ${{ steps.tags.outputs.push }}
@@ -208,25 +207,42 @@ jobs:
           docker buildx imagetools create "${args[@]}" "$src"
           echo "Tagged ${tags[*]} -> ${src}"
 
-      - name: Run Trivy vulnerability scanner
-        if: steps.tags.outputs.push == 'true'
-        uses: aquasecurity/trivy-action@master
+  scan:
+    name: Scan Container Image
+    needs: build
+    # Its own job so the scanners (Grype alone takes ~90s) run alongside the
+    # install tests and the dev-chart publish instead of delaying both. Only
+    # pushed images can be scanned: fork PR images exist only in their runner.
+    if: needs.build.outputs.pushed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      security-events: write
+    steps:
+      - name: Checkout
+        # For .grype.yaml.
+        uses: actions/checkout@v7
         with:
-          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tags.outputs.primary }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.build.outputs.image-tag }}
           format: 'sarif'
           output: 'trivy-image-results.sarif'
 
       - name: Upload Trivy results to GitHub Security
         uses: github/codeql-action/upload-sarif@v4
-        if: always() && steps.tags.outputs.push == 'true'
+        if: always()
         with:
           sarif_file: 'trivy-image-results.sarif'
 
       - name: Run Grype vulnerability scanner
         uses: anchore/scan-action@v7
-        if: steps.tags.outputs.push == 'true'
         with:
-          image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tags.outputs.primary }}
+          image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.build.outputs.image-tag }}
           fail-build: false
           severity-cutoff: critical
           # Warn only when a fixed version exists, so the warning is
@@ -334,6 +350,31 @@ jobs:
         run: |
           kubectl apply --server-side -f https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.30.0/cnpg-1.30.0.yaml
           kubectl rollout status deployment -n cnpg-system cnpg-controller-manager --timeout=120s
+          # A Ready operator pod doesn't mean its webhook answers yet: the
+          # Service can still refuse connections, failing the chart's Cluster
+          # with "failed calling webhook mcluster.cnpg.io". A server-side
+          # dry run goes through the webhooks without creating anything.
+          for i in $(seq 1 60); do
+            if kubectl apply --dry-run=server -f - >/dev/null 2>webhook.err <<'EOF'
+          apiVersion: postgresql.cnpg.io/v1
+          kind: Cluster
+          metadata:
+            name: webhook-probe
+            namespace: ct-akkoma
+          spec:
+            instances: 1
+            storage:
+              size: 1Gi
+          EOF
+            then
+              echo "CNPG webhook answering after ${i} tries"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat webhook.err
+          echo "::error::CNPG webhook not answering after 120s"
+          exit 1
 
       - name: Install Prometheus Operator ServiceMonitor CRD
         if: matrix.serviceMonitorCrd
