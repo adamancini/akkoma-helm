@@ -325,25 +325,25 @@ gh workflow run release.yml -f sha=<commit on main> -f version=0.7.0
 
 It refuses non-`X.Y.Z` versions, versions not newer than the latest `chart-v*` tag, already-published versions, and commits without a dev chart. Then, in this order, so Kargo's release Warehouse never sees a chart without its image:
 
-1. Re-tags (never rebuilds) `main-<ts>-<sha8>` as the chart's `appVersion` (e.g. `v3.20.0`). That tag is write-once: re-releasing an unchanged image is a no-op, but if it exists at a different digest (the image changed without an Akkoma bump) the release fails unless `overwrite-image-tag=true`, which also changes what earlier releases pinning that tag pull.
-2. Repackages the dev chart with only `version` and `image.tag` (→ `""`, i.e. appVersion) changed, verified by reversing both edits and diffing. Staging/prod run the same templates and image digest dev ran.
+1. Re-tags (never rebuilds) `main-<ts>-<sha8>` as `<appVersion>-<n>` (e.g. `v3.20.3-2`). Release image tags are write-once and never move. If the latest `<appVersion>-<n>` already holds this exact image (unchanged image, or a re-run), it is reused; otherwise the release creates `<n+1>`, even when an older revision matches, so the newest chart always pins the newest revision. A base image or other Dockerfile change under the same Akkoma version therefore gets a new tag automatically; a new Akkoma version starts at `-1`.
+2. Repackages the dev chart with only `version` and `image.tag` (→ `<appVersion>-<n>`) changed, verified by reversing both edits and diffing. Staging/prod run the same templates and image digest dev ran.
 3. Pushes the chart, then tags the commit `chart-v<version>`, creates the GitHub Release, updates the gh-pages index.
 
 Re-running with the same inputs after a partial failure is safe: steps skip what this release already published and fail on any conflict. Registry lookups go through `.github/scripts/registry-lib.sh`, which treats only "not found" as absent; any other registry error fails the run rather than risk overwriting a mutable ghcr tag.
 
-**Base image updates**: both Dockerfile stages pin `alpine:<minor>@sha256:<digest>`, so the image changes only when the Dockerfile does (content-addressing would otherwise never pick up a rebuilt Alpine). Renovate opens digest-bump PRs. Merging one builds a new image under the *same* Akkoma version, so the next release of that appVersion hits the write-once check above: tick "Overwrite image tag" on the `release-semver` promotion form, which passes `overwrite-image-tag=true` (escape hatch: `gh workflow run release.yml -f sha=<commit> -f version=X.Y.Z -f overwrite-image-tag=true`). The same applies to any Dockerfile change that doesn't bump Akkoma, such as switching the archive source.
+**Base image updates**: both Dockerfile stages pin `alpine:<minor>@sha256:<digest>`, so the image changes only when the Dockerfile does (content-addressing would otherwise never pick up a rebuilt Alpine). Renovate opens digest-bump PRs. Merging one builds a new image under the *same* Akkoma version, and its next release gets the next image revision (`v3.20.3-1` → `v3.20.3-2`). The same applies to any Dockerfile change that doesn't bump Akkoma, such as switching the archive source. There is no way to move an existing release tag.
 
 **Upstream Akkoma releases**: Renovate watches Akkoma's git tags on akkoma.dev (`gitea-tags` datasource, custom regex manager in `renovate.json`) and opens a PR bumping `appVersion`, labelled `preview`. That PR is the whole change: the Dockerfile downloads `<appVersion>/` from upstream's bucket and checks the archive reports that version. Upstream's tag builds report e.g. `3.20.1-v3-20-3` for v3.20.3, because `mix.exs` can lag the tag. There is no checksum pin, and the floating `stable/` path is never used, because upstream overwrites it on every release. If a release is ever published only under `stable/`, the bump PR's build fails; wait for `<tag>/`.
 
 `version:` in `charts/akkoma/Chart.yaml` is not the release version and is not bumped per PR (`ct.yaml` disables ct's version-increment check). Both workflows stamp their own.
 
-**Image tag meaning**: the only *version* tag an image carries is the Akkoma `appVersion` it runs, and it only appears once a chart release pins it. Everything else is a ref tag (`main-<ts>-<sha8>`, `<branch-slug>`, `main`, `latest`). An image tag never carries the chart's SemVer. Bumping Akkoma is a deliberate edit to `appVersion`, not something tied to a chart release.
+**Image tag meaning**: the only *version* tag an image carries is `<appVersion>-<n>`: the Akkoma version it runs plus an image revision counting rebuilds of that Akkoma version (base image, Dockerfile). It only appears once a chart release pins it. Tags created before revisions existed (bare `v3.20.3` etc.) stay as they are, pinned by older releases. Everything else is a ref tag (`main-<ts>-<sha8>`, `<branch-slug>`, `main`, `latest`). An image tag never carries the chart's SemVer. Bumping Akkoma is a deliberate edit to `appVersion`, not something tied to a chart release.
 
 ### Version Scheme
 
 - Chart version follows SemVer — tracks the chart's own packaging/release cadence, independent of the Akkoma version it happens to reference, and is chosen at release time
 - While the chart is pre-1.0, a breaking change (e.g. anything that requires manual intervention on an existing installation, like the UID renumbering in 0.5.0) bumps the minor version, not the patch version — even though SemVer's own pre-1.0 rules don't require this, it keeps the version number a meaningful signal of "this needs your attention before upgrading"
-- appVersion tracks the pinned Akkoma release version, and is also the container image's only version tag
+- appVersion tracks the pinned Akkoma release version; the release image tag is `<appVersion>-<n>`
 - Update CHANGELOG.md: add entries under `## [Unreleased]` as changes land. Releases are cut from an existing commit (the version isn't known until promotion), so move them under the released version in a follow-up commit
 
 ### Testing Requirements

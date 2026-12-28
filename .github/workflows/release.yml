@@ -9,10 +9,12 @@ name: Release Helm Chart
 # Kargo decides *whether* and *what* to release; this workflow only enforces
 # packaging invariants, so they hold no matter who dispatched it:
 #   - version is X.Y.Z, newer than every existing chart-v* tag, not yet published
-#   - the image is re-tagged main-<ts>-<sha8> -> <appVersion>, never rebuilt, and an
-#     existing <appVersion> tag is never moved unless overwrite-image-tag is set
+#   - the image is re-tagged main-<ts>-<sha8> -> <appVersion>-<n>, never rebuilt.
+#     Release image tags are write-once: <n> is the latest revision when it
+#     already holds this exact image, and the next revision otherwise (base
+#     image or Dockerfile change under the same Akkoma version)
 #   - the release chart is the dev chart with only `version` and `image.tag`
-#     changed (verified by reversing the edit and diffing)
+#     (pinned to <appVersion>-<n>) changed, verified by reversing the edit
 # Order matters: image, then OCI chart, then git tag -- Kargo's release
 # Warehouse must never see a chart whose image doesn't exist yet.
 #
@@ -33,11 +35,6 @@ on:
         description: 'Chart version to release, X.Y.Z (a leading v is stripped)'
         required: true
         type: string
-      overwrite-image-tag:
-        description: 'Move an existing <appVersion> image tag to this build (it is otherwise write-once)'
-        required: false
-        type: boolean
-        default: false
 
 concurrency:
   group: release-chart
@@ -138,11 +135,11 @@ jobs:
           [[ "$app_version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "dev chart appVersion '${app_version}' is not vX.Y.Z"
           echo "app-version=${app_version}" >> "$GITHUB_OUTPUT"
 
-      - name: Re-tag image
+      - name: Tag release image
+        id: image
         env:
           SRC: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.inputs.outputs.dev-image-tag }}
-          DST: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.dev.outputs.app-version }}
-          OVERWRITE: ${{ inputs.overwrite-image-tag }}
+          BASE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.dev.outputs.app-version }}
         run: |
           fail() { echo "::error::$*"; exit 1; }
           source .github/scripts/registry-lib.sh
@@ -153,34 +150,41 @@ jobs:
             1) fail "image ${SRC} not found" ;;
             *) exit 1 ;;
           esac
-          dst_digest=$(image_digest "$DST") && rc=0 || rc=$?
-          case $rc in
-            0)
-              if [[ "$dst_digest" == "$src_digest" ]]; then
-                echo "${DST} already points at ${src_digest}; nothing to do"
-                exit 0
-              fi
-              # build-image.yml reuses images by content, so a different
-              # digest means the image itself changed (Dockerfile edit)
-              # under the same Akkoma version -- and moving the tag would
-              # change what already-released charts pinning it run.
-              [[ "$OVERWRITE" == "true" ]] || fail "${DST} already exists at ${dst_digest}, not ${src_digest} (${SRC}): the image changed without an Akkoma version bump. Release tags are write-once; bump appVersion, or re-run with overwrite-image-tag=true to move it deliberately (this also changes what earlier releases pinning ${DST} pull)."
-              echo "::warning::moving ${DST} from ${dst_digest} to ${src_digest}"
-              ;;
-            1) ;;
-            *) exit 1 ;;
-          esac
-          docker buildx imagetools create --tag "$DST" "$SRC"
+
+          # Revisions are only ever created in sequence, so probe upward to
+          # find the latest one.
+          n=0 latest_digest=""
+          while :; do
+            d=$(image_digest "${BASE}-$((n + 1))") && rc=0 || rc=$?
+            case $rc in
+              0) n=$((n + 1)) latest_digest=$d ;;
+              1) break ;;
+              *) exit 1 ;;
+            esac
+          done
+
+          # Reuse the latest revision only when it is this exact image (an
+          # unchanged image, or a re-run). Anything else gets a new revision,
+          # even if an older revision matches: Kargo's release Warehouse pairs
+          # the newest chart with the newest revision, and existing tags never
+          # move, so charts already released keep running what they shipped.
+          if (( n > 0 )) && [[ "$latest_digest" == "$src_digest" ]]; then
+            echo "${BASE}-${n} already points at ${src_digest}; reusing it"
+          else
+            n=$((n + 1))
+            docker buildx imagetools create --tag "${BASE}-${n}" "$SRC"
+          fi
+          echo "tag=${BASE##*:}-${n}" >> "$GITHUB_OUTPUT"
 
       - name: Build release chart
         env:
           VERSION: ${{ steps.inputs.outputs.version }}
           DEV_VERSION: ${{ steps.inputs.outputs.dev-version }}
           DEV_IMAGE_TAG: ${{ steps.inputs.outputs.dev-image-tag }}
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
         run: |
           cp -r dev/akkoma release-src
-          # Empty image.tag -> defaults to appVersion, i.e. the tag just created.
-          .github/scripts/set-chart-identity.sh release-src "$VERSION" ""
+          .github/scripts/set-chart-identity.sh release-src "$VERSION" "$IMAGE_TAG"
           helm package release-src --destination .deploy
 
           # Prove nothing but version and image.tag changed: undo both edits on
@@ -219,13 +223,14 @@ jobs:
           SHA: ${{ steps.inputs.outputs.sha }}
           VERSION: ${{ steps.inputs.outputs.version }}
           APP_VERSION: ${{ steps.dev.outputs.app-version }}
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
         run: |
           # Validation already guaranteed an existing tag marks this commit.
           if git rev-parse --verify --quiet "refs/tags/${TAG}" >/dev/null; then
             echo "${TAG} already exists; skipping"
             exit 0
           fi
-          git tag -a "$TAG" "$SHA" -m "Chart ${VERSION} (Akkoma ${APP_VERSION})"
+          git tag -a "$TAG" "$SHA" -m "Chart ${VERSION} (Akkoma ${APP_VERSION}, image ${IMAGE_TAG})"
           git push origin "$TAG"
 
       - name: Create GitHub Release
@@ -250,7 +255,7 @@ jobs:
         env:
           VERSION: ${{ steps.inputs.outputs.version }}
           SHA: ${{ steps.inputs.outputs.sha }}
-          APP_VERSION: ${{ steps.dev.outputs.app-version }}
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
           DEV_VERSION: ${{ steps.inputs.outputs.dev-version }}
         run: |
           {
@@ -258,5 +263,5 @@ jobs:
             echo ""
             echo "- Commit: \`${SHA}\`"
             echo "- Chart: \`${CHART_REPO}/akkoma:${VERSION}\` (repackaged from \`${DEV_VERSION}\`)"
-            echo "- Image: \`${REGISTRY}/${IMAGE_NAME}:${APP_VERSION}\`"
+            echo "- Image: \`${REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}\`"
           } >> "$GITHUB_STEP_SUMMARY"
