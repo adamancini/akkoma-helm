@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Release image tags are now `<appVersion>-<n>` (e.g. `v3.20.3-1`) and never move. A release reuses the latest revision when it holds the same image and otherwise creates the next one, so a base image or Dockerfile change under the same Akkoma version gets a new tag instead of overwriting the old one. The `overwrite-image-tag` input to `release.yml` is gone. Release charts pin `image.tag` to the revision; `appVersion` stays the plain Akkoma version. Existing bare `vX.Y.Z` tags are untouched.
 - Akkoma v3.20.1 → v3.20.3 (`appVersion`), which includes an upstream LDAP authentication fix. The image is built from upstream's `v3.20.3/` tag build, whose archives report `3.20.1-v3-20-3`. Upstream overwrote the v3.20.1 build in `stable/` on 2026-12-12 and never published a `v3.20.1/`, so v3.20.1 can no longer be built; images already published for it are unaffected.
 - The image now always downloads Akkoma from upstream's versioned path, `<appVersion>/`, never from the floating `stable/` path, and checks that the archive reports that version (accepting the `-vX-Y-Z` form). The SHA-256 pin for `stable/`-only releases is gone. Renovate now proposes Akkoma bumps from akkoma.dev's tags.
 
@@ -32,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The Dockerfile pins the `alpine:3.24` base image by digest in both stages, so Renovate opens a PR whenever Alpine republishes `3.24` (e.g. with security fixes). Before, content-addressed images were only rebuilt when the Dockerfile or Akkoma version changed, so Alpine fixes never reached them. Merging a digest bump rebuilds the image under the same Akkoma version; releasing that image needs `overwrite-image-tag=true` (see CLAUDE.md).
+- The Dockerfile pins the `alpine:3.24` base image by digest in both stages, so Renovate opens a PR whenever Alpine republishes `3.24` (e.g. with security fixes). Before, content-addressed images were only rebuilt when the Dockerfile or Akkoma version changed, so Alpine fixes never reached them. Merging a digest bump rebuilds the image under the same Akkoma version; its release gets the next image revision (see CLAUDE.md).
 
 ## [0.8.0] - 2026-10-02
 
