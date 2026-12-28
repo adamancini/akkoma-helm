@@ -16,6 +16,16 @@
       "depNameTemplate": "AkkomaGang/akkoma",
       "datasourceTemplate": "gitea-tags",
       "registryUrlTemplate": "https://akkoma.dev"
+    },
+    {
+      "customType": "regex",
+      "description": "Tools pinned in workflow env vars, marked with a '# renovate:' comment",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\s+[A-Z0-9_]+:\\s*\"?(?<currentValue>v?\\d+\\.\\d+\\.\\d+)\"?"
+      ]
     }
   ],
   "packageRules": [
