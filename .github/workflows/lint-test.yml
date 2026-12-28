@@ -74,11 +74,15 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
+        # Keep to the Kubernetes minors still in upstream support.
         k8s-version:
-          - "1.28.0"
-          - "1.29.0"
-          - "1.30.0"
-          - "1.31.0"
+          - "1.35.0"
+          - "1.36.0"
+          - "1.37.0"
+          - "1.38.0"
+    env:
+      # renovate: datasource=github-releases depName=yannh/kubeconform
+      KUBECONFORM_VERSION: v0.8.0
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -90,15 +94,27 @@ jobs:
 
       - name: Install kubeconform
         run: |
-          curl -L https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" | tar xz
           sudo mv kubeconform /usr/local/bin/
+
+      # Schemas come from raw.githubusercontent.com, which throttles runners.
+      # One cache shared by every values file (and kept between runs) means
+      # each schema is downloaded once instead of once per file per run.
+      - name: Cache Kubernetes schemas
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/kubeconform-cache
+          key: kubeconform-${{ env.KUBECONFORM_VERSION }}-k8s-${{ matrix.k8s-version }}
 
       - name: Validate Manifests (K8s ${{ matrix.k8s-version }})
         run: |
+          cache="${RUNNER_TEMP}/kubeconform-cache"
+          mkdir -p "$cache"
           for f in charts/akkoma/ci/*.yaml; do
             echo "=== Validating with ${f} against K8s ${{ matrix.k8s-version }} ==="
             helm template akkoma charts/akkoma -f "${f}" \
               | kubeconform -strict -summary \
+                -cache "$cache" \
                 -kubernetes-version ${{ matrix.k8s-version }} \
                 -ignore-missing-schemas
           done
