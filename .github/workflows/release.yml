@@ -224,6 +224,12 @@ jobs:
           VERSION: ${{ steps.inputs.outputs.version }}
           APP_VERSION: ${{ steps.dev.outputs.app-version }}
           IMAGE_TAG: ${{ steps.image.outputs.tag }}
+          # GITHUB_TOKEN can never get the `workflows` permission, and GitHub
+          # refuses any ref push (even a tag) onto a commit whose workflow
+          # files differ from the default branch's. That is every release
+          # of a commit older than the latest workflow change on main. A
+          # fine-grained PAT with Contents + Workflows write avoids it.
+          TAG_TOKEN: ${{ secrets.RELEASE_TAG_TOKEN }}
         run: |
           # Validation already guaranteed an existing tag marks this commit.
           if git rev-parse --verify --quiet "refs/tags/${TAG}" >/dev/null; then
@@ -231,7 +237,15 @@ jobs:
             exit 0
           fi
           git tag -a "$TAG" "$SHA" -m "Chart ${VERSION} (Akkoma ${APP_VERSION}, image ${IMAGE_TAG})"
-          git push origin "$TAG"
+          if [[ -n "$TAG_TOKEN" ]]; then
+            # An empty extraheader drops checkout's GITHUB_TOKEN header so
+            # the PAT in the URL is what authenticates.
+            git -c http.https://github.com/.extraheader= \
+              push "https://x-access-token:${TAG_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/${TAG}"
+          elif ! git push origin "$TAG"; then
+            echo "::error::GitHub refused to push ${TAG} with GITHUB_TOKEN, most likely because ${SHA} has different workflow files than main. Set the RELEASE_TAG_TOKEN secret (fine-grained PAT, Contents + Workflows write on this repo), or push the tag yourself and re-run: git tag -a ${TAG} ${SHA} -m \"Chart ${VERSION}\" && git push origin ${TAG}"
+            exit 1
+          fi
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3

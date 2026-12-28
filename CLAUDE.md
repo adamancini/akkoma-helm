@@ -327,7 +327,7 @@ It refuses non-`X.Y.Z` versions, versions not newer than the latest `chart-v*` t
 
 1. Re-tags (never rebuilds) `main-<ts>-<sha8>` as `<appVersion>-<n>` (e.g. `v3.20.3-2`). Release image tags are write-once and never move. If the latest `<appVersion>-<n>` already holds this exact image (unchanged image, or a re-run), it is reused; otherwise the release creates `<n+1>`, even when an older revision matches, so the newest chart always pins the newest revision. A base image or other Dockerfile change under the same Akkoma version therefore gets a new tag automatically; a new Akkoma version starts at `-1`.
 2. Repackages the dev chart with only `version` and `image.tag` (→ `<appVersion>-<n>`) changed, verified by reversing both edits and diffing. Staging/prod run the same templates and image digest dev ran.
-3. Pushes the chart, then tags the commit `chart-v<version>`, creates the GitHub Release, updates the gh-pages index.
+3. Pushes the chart, then tags the commit `chart-v<version>`, creates the GitHub Release, updates the gh-pages index. The tag push uses the `RELEASE_TAG_TOKEN` secret (fine-grained PAT: Contents + Workflows write on this repo) when set: `GITHUB_TOKEN` can never get the `workflows` permission, and GitHub refuses any ref push onto a commit whose workflow files differ from main's, i.e. releasing any commit older than the latest workflow change. Without the secret, push the tag yourself and re-run.
 
 Re-running with the same inputs after a partial failure is safe: steps skip what this release already published and fail on any conflict. Registry lookups go through `.github/scripts/registry-lib.sh`, which treats only "not found" as absent; any other registry error fails the run rather than risk overwriting a mutable ghcr tag.
 
