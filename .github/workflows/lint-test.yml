@@ -98,26 +98,44 @@ jobs:
           sudo mv kubeconform /usr/local/bin/
 
       # Schemas come from raw.githubusercontent.com, which throttles runners.
-      # One cache shared by every values file (and kept between runs) means
-      # each schema is downloaded once instead of once per file per run.
-      - name: Cache Kubernetes schemas
-        uses: actions/cache@v6
+      # One cache shared by every values file (and kept between runs, saved
+      # even when validation fails) means each schema is downloaded once, and
+      # a retry only fetches what the throttled attempt missed.
+      - name: Restore Kubernetes schemas
+        uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/kubeconform-cache
-          key: kubeconform-${{ env.KUBECONFORM_VERSION }}-k8s-${{ matrix.k8s-version }}
+          key: kubeconform-${{ env.KUBECONFORM_VERSION }}-k8s-${{ matrix.k8s-version }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: kubeconform-${{ env.KUBECONFORM_VERSION }}-k8s-${{ matrix.k8s-version }}-
 
       - name: Validate Manifests (K8s ${{ matrix.k8s-version }})
         run: |
           cache="${RUNNER_TEMP}/kubeconform-cache"
           mkdir -p "$cache"
-          for f in charts/akkoma/ci/*.yaml; do
-            echo "=== Validating with ${f} against K8s ${{ matrix.k8s-version }} ==="
-            helm template akkoma charts/akkoma -f "${f}" \
-              | kubeconform -strict -summary \
-                -cache "$cache" \
-                -kubernetes-version ${{ matrix.k8s-version }} \
-                -ignore-missing-schemas
+          validate() {
+            for f in charts/akkoma/ci/*.yaml; do
+              echo "=== Validating with ${f} against K8s ${{ matrix.k8s-version }} ==="
+              helm template akkoma charts/akkoma -f "${f}" \
+                | kubeconform -strict -summary \
+                  -cache "$cache" \
+                  -kubernetes-version ${{ matrix.k8s-version }} \
+                  -ignore-missing-schemas \
+                || return 1
+            done
+          }
+          for attempt in 1 2 3; do
+            validate && exit 0
+            echo "::warning::validation attempt ${attempt} failed; retrying with the schemas cached so far"
+            sleep $((attempt * 15))
           done
+          exit 1
+
+      - name: Save Kubernetes schemas
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/kubeconform-cache
+          key: kubeconform-${{ env.KUBECONFORM_VERSION }}-k8s-${{ matrix.k8s-version }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   security-scan-chart:
     name: Security Scan Helm Chart
